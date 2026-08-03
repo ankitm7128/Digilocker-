@@ -12,156 +12,203 @@ const sortKeysRecursive  = require('sort-keys-recursive');
 const { Contract } = require('fabric-contract-api');
 
 class AssetTransfer extends Contract {
-
-    async InitLedger(ctx) {
-        const assets = [
-            {
-                ID: 'asset1',
-                Color: 'blue',
-                Size: 5,
-                Owner: 'Tomoko',
-                AppraisedValue: 300,
-            },
-            {
-                ID: 'asset2',
-                Color: 'red',
-                Size: 5,
-                Owner: 'Brad',
-                AppraisedValue: 400,
-            },
-            {
-                ID: 'asset3',
-                Color: 'green',
-                Size: 10,
-                Owner: 'Jin Soo',
-                AppraisedValue: 500,
-            },
-            {
-                ID: 'asset4',
-                Color: 'yellow',
-                Size: 10,
-                Owner: 'Max',
-                AppraisedValue: 600,
-            },
-            {
-                ID: 'asset5',
-                Color: 'black',
-                Size: 15,
-                Owner: 'Adriana',
-                AppraisedValue: 700,
-            },
-            {
-                ID: 'asset6',
-                Color: 'white',
-                Size: 15,
-                Owner: 'Michel',
-                AppraisedValue: 800,
-            },
-        ];
-
-        for (const asset of assets) {
-            asset.docType = 'asset';
-            // example of how to write to world state deterministically
-            // use convetion of alphabetic order
-            // we insert data in alphabetic order using 'json-stringify-deterministic' and 'sort-keys-recursive'
-            // when retrieving data, in any lang, the order of data will be the same and consequently also the corresonding hash
-            await ctx.stub.putState(asset.ID, Buffer.from(stringify(sortKeysRecursive(asset))));
-        }
+    // Initialize ledger
+    async initLedger(ctx) {
+        console.info('============= START : Initialize Ledger ===========');
+        console.info('============= END : Initialize Ledger ===========');
     }
 
-    // CreateAsset issues a new asset to the world state with given details.
-    async CreateAsset(ctx, id, color, size, owner, appraisedValue) {
-        const exists = await this.AssetExists(ctx, id);
-        if (exists) {
-            throw new Error(`The asset ${id} already exists`);
-        }
+    // Upload a document to the blockchain
+    async uploadDocument(ctx, docId, owner, hash, cid, timestamp) {
+        console.info('============= START : Upload Document ===========');
 
-        const asset = {
-            ID: id,
-            Color: color,
-            Size: Number(size),
-            Owner: owner,
-            AppraisedValue: Number(appraisedValue),
+        const document = {
+            docType: 'document',
+            docId,
+            owner,
+            hash,
+            cid,
+            timestamp,
+            txId: ctx.stub.getTxID(),
+            verifiedDate: null,
+            verifiedBy: null
         };
-        // we insert data in alphabetic order using 'json-stringify-deterministic' and 'sort-keys-recursive'
-        await ctx.stub.putState(id, Buffer.from(stringify(sortKeysRecursive(asset))));
-        return JSON.stringify(asset);
+
+        await ctx.stub.putState(docId, Buffer.from(JSON.stringify(document)));
+        console.info('============= END : Upload Document ===========');
+        
+        return JSON.stringify(document);
     }
 
-    // ReadAsset returns the asset stored in the world state with given id.
-    async ReadAsset(ctx, id) {
-        const assetJSON = await ctx.stub.getState(id); // get the asset from chaincode state
-        if (!assetJSON || assetJSON.length === 0) {
-            throw new Error(`The asset ${id} does not exist`);
+    // Read a document from the blockchain
+    async readDocument(ctx, docId) {
+        const documentAsBytes = await ctx.stub.getState(docId);
+        
+        if (!documentAsBytes || documentAsBytes.length === 0) {
+            throw new Error(`Document ${docId} does not exist`);
         }
-        return assetJSON.toString();
+        
+        return documentAsBytes.toString();
     }
 
-    // UpdateAsset updates an existing asset in the world state with provided parameters.
-    async UpdateAsset(ctx, id, color, size, owner, appraisedValue) {
-        const exists = await this.AssetExists(ctx, id);
-        if (!exists) {
-            throw new Error(`The asset ${id} does not exist`);
+    // Verify a document - updates verification status
+    async verifyDocument(ctx, docId, verifiedDate, verifiedBy) {
+        console.info('============= START : Verify Document ===========');
+
+        const documentAsBytes = await ctx.stub.getState(docId);
+        
+        if (!documentAsBytes || documentAsBytes.length === 0) {
+            throw new Error(`Document ${docId} does not exist`);
         }
 
-        // overwriting original asset with new asset
-        const updatedAsset = {
-            ID: id,
-            Color: color,
-            Size: size,
-            Owner: owner,
-            AppraisedValue: appraisedValue,
-        };
-        // we insert data in alphabetic order using 'json-stringify-deterministic' and 'sort-keys-recursive'
-        return ctx.stub.putState(id, Buffer.from(stringify(sortKeysRecursive(updatedAsset))));
+        const document = JSON.parse(documentAsBytes.toString());
+        
+        // Update verification fields
+        document.verifiedDate = verifiedDate;
+        document.verifiedBy = verifiedBy;
+
+        await ctx.stub.putState(docId, Buffer.from(JSON.stringify(document)));
+        console.info('============= END : Verify Document ===========');
+        
+        return JSON.stringify(document);
+    }
+    async updateVerification(ctx, docId, status, verifiedBy, verifiedAt) {
+    const docAsBytes = await ctx.stub.getState(docId);
+    if (!docAsBytes || docAsBytes.length === 0) {
+        throw new Error(`Document ${docId} does not exist`);
     }
 
-    // DeleteAsset deletes an given asset from the world state.
-    async DeleteAsset(ctx, id) {
-        const exists = await this.AssetExists(ctx, id);
-        if (!exists) {
-            throw new Error(`The asset ${id} does not exist`);
-        }
-        return ctx.stub.deleteState(id);
+    const doc = JSON.parse(docAsBytes.toString());
+
+    doc.verificationStatus = status;
+    doc.verifiedBy = verifiedBy;
+    doc.verifiedAt = verifiedAt;
+
+    await ctx.stub.putState(docId, Buffer.from(JSON.stringify(doc)));
+
+    return JSON.stringify(doc);
+}
+async updateVerification(ctx, docId, status, verifiedBy, verifiedAt) {
+    const docAsBytes = await ctx.stub.getState(docId);
+    if (!docAsBytes || docAsBytes.length === 0) {
+        throw new Error(`Document ${docId} does not exist`);
     }
 
-    // AssetExists returns true when asset with given ID exists in world state.
-    async AssetExists(ctx, id) {
-        const assetJSON = await ctx.stub.getState(id);
-        return assetJSON && assetJSON.length > 0;
-    }
+    const doc = JSON.parse(docAsBytes.toString());
 
-    // TransferAsset updates the owner field of asset with given id in the world state.
-    async TransferAsset(ctx, id, newOwner) {
-        const assetString = await this.ReadAsset(ctx, id);
-        const asset = JSON.parse(assetString);
-        const oldOwner = asset.Owner;
-        asset.Owner = newOwner;
-        // we insert data in alphabetic order using 'json-stringify-deterministic' and 'sort-keys-recursive'
-        await ctx.stub.putState(id, Buffer.from(stringify(sortKeysRecursive(asset))));
-        return oldOwner;
-    }
+    doc.verificationStatus = status;
+    doc.verifiedBy = verifiedBy;
+    doc.verifiedAt = verifiedAt;
 
-    // GetAllAssets returns all assets found in the world state.
-    async GetAllAssets(ctx) {
+    await ctx.stub.putState(docId, Buffer.from(JSON.stringify(doc)));
+
+    return JSON.stringify(doc);
+}
+
+
+    // Get all documents
+    async getAllDocuments(ctx) {
         const allResults = [];
-        // range query with empty string for startKey and endKey does an open-ended query of all assets in the chaincode namespace.
         const iterator = await ctx.stub.getStateByRange('', '');
+
         let result = await iterator.next();
+        
         while (!result.done) {
             const strValue = Buffer.from(result.value.value.toString()).toString('utf8');
             let record;
+            
             try {
                 record = JSON.parse(strValue);
+                
+                // Only include documents, not other data types
+                if (record.docType === 'document') {
+                    allResults.push(record);
+                }
             } catch (err) {
                 console.log(err);
-                record = strValue;
             }
+            
+            result = await iterator.next();
+        }
+        
+        await iterator.close();
+        return JSON.stringify(allResults);
+    }
+
+    // Query documents by owner
+    async queryDocumentsByOwner(ctx, owner) {
+        const queryString = {
+            selector: {
+                docType: 'document',
+                owner: owner
+            }
+        };
+
+        const iterator = await ctx.stub.getQueryResult(JSON.stringify(queryString));
+        const allResults = [];
+
+        let result = await iterator.next();
+        
+        while (!result.done) {
+            const strValue = Buffer.from(result.value.value.toString()).toString('utf8');
+            let record;
+            
+            try {
+                record = JSON.parse(strValue);
+                allResults.push(record);
+            } catch (err) {
+                console.log(err);
+            }
+            
+            result = await iterator.next();
+        }
+        
+        await iterator.close();
+        return JSON.stringify(allResults);
+    }
+
+    // Get document history
+    async getDocumentHistory(ctx, docId) {
+        const iterator = await ctx.stub.getHistoryForKey(docId);
+        const allResults = [];
+
+        let result = await iterator.next();
+        
+        while (!result.done) {
+            const record = {
+                txId: result.value.txId,
+                timestamp: result.value.timestamp,
+                isDelete: result.value.isDelete,
+                value: result.value.value.toString('utf8')
+            };
+            
             allResults.push(record);
             result = await iterator.next();
         }
+        
+        await iterator.close();
         return JSON.stringify(allResults);
     }
+
+    // Delete a document (admin function)
+    async deleteDocument(ctx, docId) {
+        const exists = await this.documentExists(ctx, docId);
+        
+        if (!exists) {
+            throw new Error(`Document ${docId} does not exist`);
+        }
+        
+        await ctx.stub.deleteState(docId);
+        return `Document ${docId} deleted successfully`;
+    }
+
+    // Check if document exists
+    async documentExists(ctx, docId) {
+        const documentAsBytes = await ctx.stub.getState(docId);
+        return documentAsBytes && documentAsBytes.length > 0;
+    }
+
+
 }
 
 module.exports = AssetTransfer;
